@@ -488,6 +488,28 @@
             <blockquote>«Я хочу, чтобы мои ученики не просто умели решать задачи, а верили в собственные силы. Ведь уверенность в себе — первый шаг к любому результату».</blockquote>
           </div>
         </article>
+        <article class="card reveal" data-subjects="eng" data-tutor="zoya">
+          <button class="ph" type="button" data-open="zoya" aria-label="Подробнее: Зоя Дунаева">
+            <img src="img/zoya-dunaeva.webp" alt="Зоя Дунаева" loading="lazy" width="1024" height="1280">
+          </button>
+          <div class="card-body">
+            <h3>Зоя Дунаева</h3>
+            <div class="tags"><span class="tag eng">Английский язык</span></div>
+            <p class="tagline">Пятый год преподаёт английский детям разного возраста. Помогает выстроить крепкую базу и увереннее пользоваться языком.</p>
+            <div class="card-actions">
+              <button class="btn btn-ghost btn-sm" type="button" data-open="zoya">Подробнее</button>
+              <a class="btn btn-primary btn-sm" data-bot="zoya" href="#"><svg><use href="#tg"/></svg>Записаться</a>
+            </div>
+          </div>
+          <div class="bio" hidden>
+            <p class="bio-lead">Пятый год преподаёт английский детям разного возраста. Помогает выстроить крепкую базу и увереннее пользоваться языком.</p>
+            <p>Зоя Дунаева пятый год работает с детьми разного возраста. Этот опыт помогает ей подобрать объяснение под ученика. С начинающими можно разобрать первые фразы на примерах из повседневной жизни, а с ребятами постарше — вернуться к школьным темам, в которых остались пробелы.</p>
+            <div class="approach">
+              <h4>Особенность подхода</h4>
+              <p>На занятиях Зоя помогает пополнить словарный запас, разобраться в грамматике и научиться строить фразы. Когда ученик понимает, как устроено предложение, ему легче самому задать вопрос, рассказать о своих увлечениях или поддержать простой разговор на английском.</p>
+            </div>
+          </div>
+        </article>
         <article class="card reveal" data-subjects="math chem phys" data-tutor="maria">
           <button class="ph" type="button" data-open="maria" aria-label="Подробнее: Мария Бурцева">
             <img src="img/maria-burtseva.webp" alt="Мария Бурцева" loading="lazy" width="1191" height="1269">
@@ -760,9 +782,9 @@
        Для бота (имя оканчивается на «bot») каждая кнопка сама
        добавит ?start=<метка>, чтобы бот видел, к какому
        преподавателю хочет человек (alina, maria, roman,
-       arseniy, nina, masha, help, hero ...).
+       arseniy, nina, masha, zoya, help, hero ...).
      ================================================================ */
-  const TG_URL = 'https://t.me/your_username';
+  const TG_URL = 'https://t.me/alinqtutorbot';
 
   const isBot = /bot\/?$/i.test(TG_URL);
   const tgLink = tag => isBot ? TG_URL.replace(/\/$/, '') + '?start=' + tag : TG_URL;

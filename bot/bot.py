@@ -2,10 +2,11 @@
 
 Что умеет:
   • открывается с сайта по ссылке ?start=<метка> и сразу показывает
-    нужного преподавателя (метки: alina, maria, roman, arseniy, nina, masha, help);
+    нужного преподавателя (метки: alina, maria, roman, arseniy, nina, masha, zoya, help);
   • листает карточки преподавателей с фото и фильтром по предмету;
-  • собирает заявку: предмет → класс → цель → контакт → подтверждение;
-  • отправляет заявку администратору (Алине) и сохраняет её в data/applications.csv;
+  • показывает свободное время и подтверждает занятия с сохранением в SQLite;
+  • отправляет уведомления о записи и отмене в чат команды;
+  • принимает заявки на подбор времени и сохраняет их в data/applications.csv;
   • пересылает администратору любые другие сообщения пользователей,
     а ответ администратора (через «Ответить» на сообщение бота) доставляет обратно.
 
@@ -18,7 +19,7 @@ import html
 import logging
 import os
 import re
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from aiogram import Bot, Dispatcher, F, Router
@@ -43,12 +44,14 @@ from aiogram.types import (
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 from dotenv import load_dotenv
 
+from schedule import LESSON_MINUTES, MOSCOW, Schedule, scheduled_hour
 from tutors import GRADES, SUBJECTS, THANKS, TUTORS, WELCOME
 
 BASE_DIR = Path(__file__).resolve().parent
 PHOTOS_DIR = BASE_DIR / "photos"
 DATA_DIR = BASE_DIR / "data"
 CSV_PATH = DATA_DIR / "applications.csv"
+schedule = Schedule(DATA_DIR / "schedule.sqlite3")
 
 load_dotenv(BASE_DIR / ".env")
 BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
@@ -58,6 +61,7 @@ log = logging.getLogger("tutor_bot")
 router = Router()
 
 TUTOR_IDS = list(TUTORS)
+WEEKDAYS = ("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс")
 # file_id загруженных фото, чтобы не отправлять файлы повторно
 photo_cache: dict[str, str] = {}
 # id сообщения у администратора -> id пользователя (для ответов)
@@ -122,7 +126,8 @@ def user_title(user) -> str:
 def kb_menu() -> InlineKeyboardMarkup:
     b = InlineKeyboardBuilder()
     b.button(text="👩‍🏫 Преподаватели", callback_data="tutors")
-    b.button(text="📝 Оставить заявку", callback_data="book:any")
+    b.button(text="📅 Записаться на занятие", callback_data="book:any")
+    b.button(text="Мои записи", callback_data="appointments")
     b.adjust(1)
     return b.as_markup()
 
@@ -213,7 +218,7 @@ async def cmd_start(message: Message, command: CommandObject, state: FSMContext)
         return
     if payload == "help":
         await message.answer(WELCOME, reply_markup=ReplyKeyboardRemove())
-        await start_booking(message, state, "any")
+        await open_schedule(message, "any")
         return
     await message.answer(WELCOME, reply_markup=kb_menu())
 
@@ -305,18 +310,228 @@ async def cb_bio(cb: CallbackQuery) -> None:
     await cb.message.answer(text, reply_markup=kb_bio(tid))
 
 
-# ---------------------------------------------------------------- заявка
+# ---------------------------------------------------------------- расписание
 
-async def start_booking(message: Message, state: FSMContext, tid: str) -> None:
+def booking_tutors(tid: str, subject: str) -> list[str]:
+    candidates = filtered(subject) if subject in SUBJECTS else []
+    return candidates if tid == "any" else [key for key in candidates if key == tid]
+
+
+def slot_label(starts_at: int) -> str:
+    start = datetime.fromtimestamp(starts_at, MOSCOW)
+    end = start + timedelta(minutes=LESSON_MINUTES)
+    return f"{WEEKDAYS[start.weekday()]}, {start:%d.%m} · {start:%H:%M}–{end:%H:%M} МСК"
+
+
+async def open_schedule(message: Message, tid: str) -> None:
+    subjects = TUTORS[tid]["subjects"] if tid in TUTORS else list(SUBJECTS)
+    if len(subjects) == 1:
+        await show_schedule(message, tid, subjects[0])
+        return
+    await message.answer(
+        "По какому предмету подобрать свободное время?",
+        reply_markup=kb_choices(f"scsub:{tid}", [(s, SUBJECTS[s]) for s in subjects]),
+    )
+
+
+async def show_schedule(message: Message, tid: str, subject: str, page: int = 0, *, edit: bool = False) -> None:
+    if page not in (0, 1) or not (tutors := booking_tutors(tid, subject)):
+        return
+    today = datetime.now(MOSCOW).date()
+    first = today + timedelta(days=page * 7)
+    openings = schedule.available(tutors, first, 7)
+    b = InlineKeyboardBuilder()
+    for day in openings:
+        b.button(text=f"{WEEKDAYS[day.weekday()]} {day:%d.%m}", callback_data=f"scday:{tid}:{subject}:{day.toordinal()}")
+    b.adjust(2)
+    b.row(InlineKeyboardButton(
+        text="Следующие 7 дней →" if page == 0 else "← Ближайшие 7 дней",
+        callback_data=f"scdates:{tid}:{subject}:{1 - page}",
+    ))
+    if not openings:
+        b.row(InlineKeyboardButton(text="Попросить подобрать время", callback_data=f"wait:{tid}:{subject}"))
+    b.row(InlineKeyboardButton(text="В меню", callback_data="menu"))
+    title = f"<b>{SUBJECTS[subject]}</b>" + (f" · {e(TUTORS[tid]['name'])}" if tid != "any" else "")
+    prompt = "Выберите день. Время занятий указано по Москве." if openings else "В эти дни свободных занятий нет."
+    render = message.edit_text if edit else message.answer
+    await render(f"{title}\n\n{prompt}", reply_markup=b.as_markup())
+
+
+@router.callback_query(F.message.chat.type == "private", F.data.startswith("book:"))
+async def cb_book(cb: CallbackQuery, state: FSMContext) -> None:
+    tid = cb.data.split(":", 1)[1]
+    if tid != "any" and tid not in TUTORS:
+        await cb.answer("Преподаватель недоступен.", show_alert=True)
+        return
+    await cb.answer()
+    source = (await state.get_data()).get("source", "telegram")
+    await state.clear()
+    await state.update_data(source=source)
+    await open_schedule(cb.message, tid)
+
+
+@router.callback_query(F.message.chat.type == "private", F.data.startswith(("scsub:", "scdates:")))
+async def cb_schedule_dates(cb: CallbackQuery) -> None:
+    _, tid, subject, *page = cb.data.split(":")
+    await cb.answer()
+    await show_schedule(cb.message, tid, subject, int(page[0]) if page else 0, edit=True)
+
+
+@router.callback_query(F.message.chat.type == "private", F.data.startswith("scday:"))
+async def cb_schedule_day(cb: CallbackQuery) -> None:
+    _, tid, subject, day_id = cb.data.split(":")
+    day = date.fromordinal(int(day_id))
+    openings = schedule.available(booking_tutors(tid, subject), day, 1).get(day, [])
+    b = InlineKeyboardBuilder()
+    for tutor, starts_at in openings:
+        start = datetime.fromtimestamp(starts_at, MOSCOW)
+        label = f"{start:%H:%M}" + (f" · {TUTORS[tutor]['name']}" if tid == "any" else "")
+        b.button(text=label, callback_data=f"scpick:{tutor}:{subject}:{starts_at}:{tid}")
+    b.adjust(1 if tid == "any" else 3)
+    page = int((day - datetime.now(MOSCOW).date()).days >= 7)
+    b.row(InlineKeyboardButton(text="← Выбрать другой день", callback_data=f"scdates:{tid}:{subject}:{page}"))
+    await cb.answer()
+    prompt = "Выберите свободное время." if openings else "На этот день свободных занятий больше нет."
+    await cb.message.edit_text(
+        f"<b>{WEEKDAYS[day.weekday()]}, {day:%d.%m}</b> · МСК\n\n{prompt}", reply_markup=b.as_markup(),
+    )
+
+
+async def notify_schedule(bot: Bot, heading: str, user, tutor: str, subject: str, starts_at: int) -> None:
+    if not ADMIN_CHAT_ID:
+        return
+    try:
+        sent = await bot.send_message(
+            ADMIN_CHAT_ID,
+            f"<b>{heading}</b>\n\n"
+            f"Ученик: {user_title(user)}\n"
+            f"Преподаватель: {e(TUTORS[tutor]['name'])}\n"
+            f"Предмет: {SUBJECTS[subject]}\n"
+            f"Время: {slot_label(starts_at)}\n\n"
+            f"<i>Ответьте на это сообщение, чтобы написать ученику через бота.</i> #id{user.id}",
+        )
+        reply_map[sent.message_id] = user.id
+    except Exception:  # бронирование уже записано
+        log.exception("Не удалось отправить уведомление о занятии")
+
+
+@router.callback_query(F.message.chat.type == "private", F.data.startswith(("scpick:", "scbook:")))
+async def cb_schedule_slot(cb: CallbackQuery, bot: Bot) -> None:
+    action, tutor, subject, start, *origin = cb.data.split(":")
+    starts_at = int(start)
+    day = datetime.fromtimestamp(starts_at, MOSCOW).date()
+    if tutor not in booking_tutors(tutor, subject):
+        await cb.answer("Этот вариант недоступен.", show_alert=True)
+        return
+    if action == "scpick":
+        teacher_filter = origin[0]
+        if (tutor, starts_at) not in schedule.available([tutor], day, 1).get(day, []):
+            await cb.answer("Это время уже недоступно. Выберите другое.", show_alert=True)
+            return
+        await cb.answer()
+        await cb.message.edit_text(
+            f"<b>{e(TUTORS[tutor]['name'])}</b> · {SUBJECTS[subject]}\n"
+            f"{slot_label(starts_at)}\n\nПодтвердите занятие.",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="Подтвердить запись", callback_data=f"scbook:{tutor}:{subject}:{start}")],
+                [InlineKeyboardButton(text="Выбрать другое время", callback_data=f"scday:{teacher_filter}:{subject}:{day.toordinal()}")],
+            ]),
+        )
+        return
+    reservation = schedule.book(tutor, starts_at, cb.from_user.id, subject)
+    if not reservation:
+        await cb.answer("Это время уже недоступно. Проверьте «Мои записи» или выберите другое.", show_alert=True)
+        return
+    await notify_schedule(bot, "Новое занятие", cb.from_user, tutor, subject, starts_at)
+    await cb.answer()
+    await cb.message.edit_text(
+        f"<b>Вы записаны на занятие</b>\n\n{e(TUTORS[tutor]['name'])} · {SUBJECTS[subject]}\n{slot_label(starts_at)}",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="Мои записи", callback_data="appointments")],
+            [InlineKeyboardButton(text="В меню", callback_data="menu")],
+        ]),
+    )
+
+
+@router.callback_query(F.message.chat.type == "private", F.data.startswith("appointments"))
+async def cb_appointments(cb: CallbackQuery) -> None:
+    await cb.answer()
+    bookings = schedule.upcoming(cb.from_user.id)
+    _, _, offset = cb.data.partition(":")
+    start = min(int(offset or 0), max(0, (len(bookings) - 1) // 10 * 10))
+    text = "<b>Мои записи</b>\n\n"
+    buttons = []
+    for booking in bookings[start:start + 10]:
+        text += f"{slot_label(booking.starts_at)} · {e(TUTORS[booking.tutor]['name'])} · {SUBJECTS[booking.subject]}\n"
+        buttons.append([InlineKeyboardButton(
+            text=f"Отменить {slot_label(booking.starts_at)} · {TUTORS[booking.tutor]['name']}",
+            callback_data=f"sccancel:{booking.id}",
+        )])
+    if start:
+        buttons.append([InlineKeyboardButton(text="← Предыдущие занятия", callback_data=f"appointments:{start - 10}")])
+    if len(bookings) > start + 10:
+        buttons.append([InlineKeyboardButton(text="Следующие занятия →", callback_data=f"appointments:{start + 10}")])
+    buttons.append([InlineKeyboardButton(text="В меню", callback_data="menu")])
+    await cb.message.edit_text(
+        text if bookings else text + "У вас пока нет предстоящих занятий.",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons),
+    )
+
+
+@router.callback_query(F.message.chat.type == "private", F.data.startswith(("sccancel:", "scdrop:")))
+async def cb_cancel_appointment(cb: CallbackQuery, bot: Bot) -> None:
+    action, number = cb.data.split(":")
+    if action == "sccancel":
+        await cb.answer()
+        await cb.message.edit_text(
+            "Отменить занятие? Время снова станет доступно для записи.",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="Да, отменить", callback_data=f"scdrop:{number}")],
+                [InlineKeyboardButton(text="← Мои записи", callback_data="appointments")],
+            ]),
+        )
+        return
+    booking = schedule.cancel(int(number), cb.from_user.id)
+    if not booking:
+        await cb.answer("Эта запись уже отменена или занятие началось.", show_alert=True)
+        return
+    await notify_schedule(bot, "Занятие отменено", cb.from_user, booking.tutor, booking.subject, booking.starts_at)
+    await cb.answer()
+    await cb.message.edit_text(f"Запись на {slot_label(booking.starts_at)} отменена.", reply_markup=kb_menu())
+
+
+@router.message(F.chat.id == ADMIN_CHAT_ID, Command("slot_close", "slot_open"))
+async def cmd_change_slot(message: Message, command: CommandObject) -> None:
+    try:
+        tutor, day, time = (command.args or "").split()
+        start = datetime.strptime(f"{day} {time}", "%Y-%m-%d %H:%M").replace(tzinfo=MOSCOW)
+    except ValueError:
+        await message.answer(f"Формат команды\n<code>/{command.command} zoya ГГГГ-ММ-ДД ЧЧ:ММ</code>")
+        return
+    if tutor not in TUTORS or start <= datetime.now(MOSCOW) or not scheduled_hour(int(start.timestamp())):
+        await message.answer("Укажите преподавателя и будущий час, который входит в расписание по Москве.")
+        return
+    action = schedule.close if command.command == "slot_close" else schedule.reopen
+    if not action(tutor, int(start.timestamp())):
+        await message.answer("Это время уже занято или команда к нему неприменима.")
+        return
+    status = "закрыто" if command.command == "slot_close" else "открыто"
+    await message.answer(f"{e(TUTORS[tutor]['name'])} · {slot_label(int(start.timestamp()))}\nОкно {status} для записи.")
+
+
+# ---------------------------------------------------------------- заявка на подбор времени
+
+async def start_booking(message: Message, state: FSMContext, tid: str, subject: str | None = None) -> None:
     data = await state.get_data()
     await state.set_data({"source": data.get("source", "telegram"), "tutor": tid})
 
     subjects = TUTORS[tid]["subjects"] if tid in TUTORS else list(SUBJECTS)
     who = f" к {TUTORS[tid]['name_to']}" if tid in TUTORS else ""
 
-    if len(subjects) == 1:
-        await state.update_data(subject=subjects[0])
-        await ask_grade(message, state, intro=f"Записываемся{who} · {SUBJECTS[subjects[0]]}\n\n")
+    if subject in subjects or len(subjects) == 1:
+        selected = subject if subject in subjects else subjects[0]
+        await state.update_data(subject=selected)
+        await ask_grade(message, state, intro=f"Подбираем время{who} · {SUBJECTS[selected]}\n\n")
         return
 
     await state.set_state(Booking.subject)
@@ -336,10 +551,14 @@ async def ask_grade(message: Message, state: FSMContext, intro: str = "", edit: 
         await message.answer(text, reply_markup=markup)
 
 
-@router.callback_query(F.data.startswith("book:"))
-async def cb_book(cb: CallbackQuery, state: FSMContext) -> None:
+@router.callback_query(F.message.chat.type == "private", F.data.startswith("wait:"))
+async def cb_wait_for_time(cb: CallbackQuery, state: FSMContext) -> None:
+    _, tid, subject = cb.data.split(":")
+    if not booking_tutors(tid, subject):
+        await cb.answer("Этот вариант недоступен.", show_alert=True)
+        return
     await cb.answer()
-    await start_booking(cb.message, state, cb.data.split(":", 1)[1])
+    await start_booking(cb.message, state, tid, subject)
 
 
 @router.callback_query(Booking.subject, F.data.startswith("subj:"))
@@ -446,7 +665,7 @@ async def cb_restart(cb: CallbackQuery, state: FSMContext) -> None:
     await cb.answer()
     data = await state.get_data()
     await cb.message.delete()
-    await start_booking(cb.message, state, data.get("tutor", "any"))
+    await start_booking(cb.message, state, data.get("tutor", "any"), data.get("subject"))
 
 
 @router.callback_query(F.data == "cancel")
@@ -553,6 +772,7 @@ async def main() -> None:
     if not ADMIN_CHAT_ID:
         log.warning("ADMIN_CHAT_ID не задан. Напишите боту /id и впишите число в .env.")
 
+    schedule.initialize()
     bot = Bot(BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
     await bot.set_my_commands([
         BotCommand(command="start", description="Главное меню"),
