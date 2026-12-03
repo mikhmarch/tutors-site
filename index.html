@@ -227,6 +227,40 @@
   .modal-cta .btn{width:100%}
   body:has(.modal[open]){overflow:hidden}
 
+  /* анкета */
+  #application{padding-top:0;scroll-margin-top:90px}
+  .application-panel{
+    display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr);gap:clamp(24px,5vw,64px);
+    align-items:start;padding:clamp(24px,5vw,56px);background:var(--cloud);border-radius:var(--r-lg);
+  }
+  .application-panel h2{font-size:clamp(24px,3.2vw,40px);margin:12px 0 16px}
+  .application-intro p,.application-note{color:var(--muted)}
+  .application-intro a{text-decoration:underline;text-underline-offset:.2em}
+  .application-intro p+p{margin-top:16px}
+  .application-form{min-width:0;background:#fff;border-radius:var(--r-md);padding:clamp(18px,3vw,32px)}
+  .application-fields{min-width:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;border:0}
+  .application-field{min-width:0;display:grid;align-content:start;gap:6px;font-size:14px;font-weight:700}
+  .application-wide{grid-column:1/-1}
+  .application-field span span{color:var(--muted);font-weight:500}
+  .application-field :is(input,select){
+    min-width:0;width:100%;min-height:48px;border:1px solid rgba(28,29,71,.24);
+    border-radius:12px;background:#fff;color:var(--ink);padding:10px 12px;font:inherit;font-size:16px;font-weight:500;
+  }
+  .application-field :is(input,select):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .application-note,.application-status{font-size:14px}
+  .application-form .btn{border:0;cursor:pointer;font-family:inherit;margin-top:14px;white-space:normal}
+  .application-form .btn:disabled{opacity:.65;cursor:wait;transform:none}
+  .application-status{font-weight:700;margin-top:12px}
+  .application-status:empty{display:none}
+  .application-status[data-error]{color:#a1213d}
+  @media (max-width:760px){.application-panel{grid-template-columns:1fr}}
+  @media (max-width:480px){
+    #application{scroll-margin-top:76px}
+    .application-panel{padding:20px}
+    .application-fields{grid-template-columns:1fr}
+    .application-form .btn{width:100%}
+  }
+
   /* как начать */
   .steps{display:grid;grid-template-columns:repeat(3,1fr);gap:20px}
   .step{border-radius:var(--r-md);padding:32px 28px 30px;min-height:240px;display:flex;flex-direction:column}
@@ -383,7 +417,7 @@
         <h1>Объясняем так, что <em>становится понятно</em></h1>
         <p class="lead">Я&nbsp;Алина, преподаватель математики и&nbsp;основатель ALINQ. Вместе с&nbsp;командой помогаем школьникам разобраться в&nbsp;предмете, закрыть пробелы и&nbsp;уверенно подготовиться к&nbsp;экзаменам.</p>
         <div class="hero-cta">
-          <a class="btn btn-primary" data-bot="hero" href="#"><svg><use href="#tg"/></svg>Подобрать репетитора</a>
+          <a class="btn btn-primary" href="#application">Подобрать репетитора</a>
           <a class="btn btn-ghost" href="#team">Познакомиться с командой</a>
         </div>
         <div class="subjects">
@@ -709,7 +743,75 @@
           <h3>Не знаете, кого выбрать?</h3>
           <p>Напишите, какой предмет и какая цель. Подскажем, кто из команды подойдёт лучше.</p>
         </div>
-        <a class="btn btn-primary" data-bot="help" href="#"><svg><use href="#tg"/></svg>Помогите выбрать</a>
+        <a class="btn btn-primary" href="#application">Помогите выбрать</a>
+      </div>
+    </div>
+  </section>
+
+  <section id="application" aria-labelledby="application-title">
+    <div class="wrap">
+      <div class="application-panel">
+        <div class="application-intro">
+          <h2 id="application-title">Подберём репетитора</h2>
+          <p>Расскажите, кому и для чего нужны занятия. Команда ALINQ подберёт преподавателя и свяжется с вами.</p>
+          <p>Можно сразу <a href="https://t.me/alinqtutorbot?start=help" target="_blank" rel="noopener">написать в Telegram</a>.</p>
+        </div>
+        <form class="application-form ym-hide-content ym-disable-submit" id="application-form" method="post" action="https://api.alinq.ru/applications" hidden>
+          <fieldset class="application-fields">
+            <label class="application-field">
+              <span>Предмет</span>
+              <select name="subject" class="ym-disable-keys" required>
+                <option value="" disabled selected>Выберите предмет</option>
+                <option value="math">Математика</option>
+                <option value="chem">Химия</option>
+                <option value="phys">Физика</option>
+                <option value="rus">Русский язык</option>
+                <option value="eng">Английский язык</option>
+              </select>
+            </label>
+            <label class="application-field">
+              <span>Возраст ученика</span>
+              <input name="age" class="ym-disable-keys" type="number" min="4" max="99" step="1" inputmode="numeric" placeholder="Например, 13" required>
+            </label>
+            <label class="application-field">
+              <span>Класс <span>необязательно</span></span>
+              <select name="grade" class="ym-disable-keys">
+                <option value="">Не указан</option>
+                <option value="1">1 класс</option>
+                <option value="2">2 класс</option>
+                <option value="3">3 класс</option>
+                <option value="4">4 класс</option>
+                <option value="5">5 класс</option>
+                <option value="6">6 класс</option>
+                <option value="7">7 класс</option>
+                <option value="8">8 класс</option>
+                <option value="9">9 класс</option>
+                <option value="10">10 класс</option>
+                <option value="11">11 класс</option>
+              </select>
+            </label>
+            <label class="application-field">
+              <span>Цель занятий</span>
+              <select name="goal" class="ym-disable-keys" required>
+                <option value="" disabled selected>Выберите цель</option>
+                <option value="school">Подтянуть школьную программу</option>
+                <option value="oge">Подготовиться к ОГЭ</option>
+                <option value="ege">Подготовиться к ЕГЭ</option>
+                <option value="olympiad">Подготовиться к олимпиаде</option>
+                <option value="language">Улучшить разговорный английский</option>
+                <option value="other">Другая цель или пока не определились</option>
+              </select>
+            </label>
+            <label class="application-field application-wide">
+              <span>Telegram или телефон для ответа</span>
+              <input name="contact" class="ym-disable-keys" type="text" maxlength="40" autocapitalize="none" spellcheck="false" aria-describedby="application-note" placeholder="@username или +7 999 123-45-67" required>
+            </label>
+            <div hidden><input name="website" tabindex="-1" autocomplete="off" aria-label="Сайт"></div>
+            <p class="application-note application-wide" id="application-note">Анкета и контакт будут переданы команде ALINQ в Telegram для ответа на заявку. Для ребёнка укажите контакт родителя.</p>
+          </fieldset>
+          <button class="btn btn-primary" type="submit">Отправить заявку</button>
+          <p class="application-status" role="status" aria-live="polite"></p>
+        </form>
       </div>
     </div>
   </section>
@@ -726,13 +828,13 @@
       <div class="steps">
         <div class="step reveal">
           <div class="num">1</div>
-          <h3>Напишите в Telegram</h3>
-          <p>Назовите предмет или конкретного преподавателя.</p>
+          <h3>Оставьте заявку</h3>
+          <p>Укажите предмет, цель занятий и контакт для ответа.</p>
         </div>
         <div class="step reveal">
           <div class="num">2</div>
-          <h3>Расскажите о цели</h3>
-          <p>Класс, экзамен или тема, которую хочется подтянуть: так проще подобрать программу.</p>
+          <h3>Выберите преподавателя</h3>
+          <p>Мы свяжемся с вами и предложим подходящего репетитора.</p>
         </div>
         <div class="step reveal">
           <div class="num">3</div>
@@ -766,7 +868,7 @@
 </footer>
 
 <div class="sticky-cta" id="stickyCta">
-  <a class="btn btn-primary" data-bot="mobile" href="#"><svg><use href="#tg"/></svg>Подобрать репетитора</a>
+  <a class="btn btn-primary" href="#application">Подобрать репетитора</a>
 </div>
 
 <!-- Карточка преподавателя: заполняется из блока .bio нужной карточки -->
@@ -807,6 +909,70 @@
     a.target = '_blank';
     a.rel = 'noopener';
   });
+
+  const applicationForm = document.getElementById('application-form');
+  const applicationFields = applicationForm.querySelector('fieldset');
+  const applicationButton = applicationForm.querySelector('button[type="submit"]');
+  const applicationStatus = applicationForm.querySelector('[role="status"]');
+  const contactField = applicationForm.elements.namedItem('contact');
+  let applicationId;
+
+  function showApplicationStatus(message, error = false) {
+    applicationStatus.textContent = message;
+    applicationStatus.toggleAttribute('data-error', error);
+  }
+
+  applicationForm.addEventListener('input', () => {
+    applicationId = undefined;
+    contactField.setCustomValidity('');
+    showApplicationStatus('');
+  });
+
+  applicationForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (applicationButton.disabled) return;
+
+    const fields = Object.fromEntries(new FormData(applicationForm));
+    fields.age = String(applicationForm.elements.namedItem('age').valueAsNumber);
+    fields.submission_id = applicationId ??= crypto.randomUUID();
+    applicationFields.disabled = true;
+    applicationButton.disabled = true;
+    showApplicationStatus('Отправляем заявку…');
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 12000);
+
+    try {
+      const response = await fetch(applicationForm.action, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(fields),
+        signal: controller.signal,
+        credentials: 'omit',
+      });
+      const result = await response.json();
+      if (response.ok && result.ok === true) {
+        applicationForm.reset();
+        applicationId = undefined;
+        showApplicationStatus('Заявка отправлена. Команда ALINQ свяжется с вами.');
+      } else if (result.error === 'contact') {
+        const hint = 'Укажите Telegram в формате @username или номер телефона.';
+        contactField.setCustomValidity(hint);
+        showApplicationStatus(hint, true);
+      } else if (response.status === 429 || response.status === 409) {
+        showApplicationStatus('Подождите немного и попробуйте снова.', true);
+      } else {
+        throw new Error('Application was not delivered');
+      }
+    } catch {
+      showApplicationStatus('Не удалось отправить заявку. Попробуйте ещё раз или напишите в Telegram.', true);
+    } finally {
+      clearTimeout(timeout);
+      applicationFields.disabled = false;
+      applicationButton.disabled = false;
+      if (!contactField.validity.valid) contactField.reportValidity();
+    }
+  });
+  applicationForm.hidden = false;
 
   document.getElementById('year').textContent = new Date().getFullYear();
 

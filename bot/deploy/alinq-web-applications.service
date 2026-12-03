@@ -1,0 +1,20 @@
+[Unit]
+Description=ALINQ website applications
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+DynamicUser=yes
+WorkingDirectory=/opt/alinq-tutor-bot
+EnvironmentFile=/opt/alinq-tutor-bot/.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/alinq-tutor-bot/.venv/bin/python /opt/alinq-tutor-bot/web_applications.py
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target

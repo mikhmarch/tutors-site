@@ -1,0 +1,11 @@
+api.alinq.ru {
+	@application path /applications /healthz
+	handle @application {
+		reverse_proxy 127.0.0.1:8091 {
+			header_up X-ALINQ-Client {http.request.remote.host}
+		}
+	}
+	handle {
+		respond 404
+	}
+}
